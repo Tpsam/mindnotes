@@ -7,10 +7,13 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from mindnotes.config import load_config
 from mindnotes.notion.blocks import (
+    make_heading_block,
+    make_quote_block,
     make_rich_text,
     make_toggle_block,
     markdown_to_notion_blocks,
 )
+from mindnotes.structuring.content import StructuredContent
 from mindnotes.structuring.notes import StructuredNote
 
 
@@ -200,3 +203,128 @@ class NotionSyncClient:
                 except Exception as inner_e:
                     raise NotionIntegrationError(f"Failed to create Notion page: {inner_e}")
             raise NotionIntegrationError(f"Failed to create Notion page: {e}")
+
+    def push_content_entry(
+        self,
+        content: StructuredContent,
+        source_audio: str,
+        project: Optional[str] = None,
+        database_id: Optional[str] = None,
+    ) -> Dict[str, str]:
+        """
+        Create a new page in the Notion Content DB for a multi-speaker Content Mode item.
+        Includes Show Notes, Pull Quotes, Social Media Ideas, and full Diarized Transcript.
+        """
+        config = load_config()
+        db_id = database_id or config.get("notion", {}).get("content_db_id")
+        if not db_id:
+            raise NotionIntegrationError(
+                "No Content Database ID provided or configured. Set NOTION_CONTENT_DB_ID."
+            )
+
+        try:
+            db_meta = self.client.databases.retrieve(database_id=db_id)
+            existing_props = self._get_database_properties(db_meta)
+        except Exception as e:
+            raise NotionIntegrationError(f"Could not access Content DB ({db_id}): {e}")
+
+        # Find title property
+        title_prop_name = None
+        for prop_name, prop_data in existing_props.items():
+            if prop_data.get("type") == "title":
+                title_prop_name = prop_name
+                break
+        if not title_prop_name:
+            title_prop_name = "Name" if "Name" in existing_props else "Title"
+
+        properties: Dict[str, Any] = {
+            title_prop_name: {
+                "title": [{"type": "text", "text": {"content": content.title or "Untitled Content"}}]
+            }
+        }
+
+        # Project property
+        proj_val = project or content.project or "Other"
+        if "Project" in existing_props:
+            ptype = existing_props["Project"].get("type")
+            if ptype == "select":
+                properties["Project"] = {"select": {"name": proj_val}}
+            elif ptype == "multi_select":
+                properties["Project"] = {"multi_select": [{"name": proj_val}]}
+            elif ptype == "rich_text":
+                properties["Project"] = {"rich_text": make_rich_text(proj_val)}
+
+        # Tags
+        if "Tags" in existing_props and existing_props["Tags"].get("type") == "multi_select":
+            properties["Tags"] = {
+                "multi_select": [{"name": t} for t in content.tags[:5]]
+            }
+
+        # Source Audio / Recording
+        source_prop = "Source Audio" if "Source Audio" in existing_props else ("Source" if "Source" in existing_props else None)
+        if source_prop and existing_props[source_prop].get("type") == "rich_text":
+            properties[source_prop] = {"rich_text": make_rich_text(source_audio)}
+
+        # Date / Created
+        date_prop = "Created" if "Created" in existing_props else ("Date" if "Date" in existing_props else None)
+        if date_prop and existing_props[date_prop].get("type") == "date":
+            now_iso = datetime.now(timezone.utc).date().isoformat()
+            properties[date_prop] = {"date": {"start": now_iso}}
+
+        # Status
+        if "Status" in existing_props:
+            prop_type = existing_props["Status"].get("type")
+            if prop_type == "status":
+                properties["Status"] = {"status": {"name": "Draft"}}
+            elif prop_type == "select":
+                properties["Status"] = {"select": {"name": "Draft"}}
+
+        # Build blocks
+        blocks: List[Dict[str, Any]] = []
+
+        # 1. Show Notes
+        blocks.append(make_heading_block("Show Notes", level=2))
+        blocks.extend(markdown_to_notion_blocks(content.show_notes))
+
+        # 2. Pull Quotes
+        if content.pull_quotes:
+            blocks.append(make_heading_block("Memorable Quotes", level=2))
+            for q in content.pull_quotes:
+                blocks.append(make_quote_block(f'"{q.quote}"\n— {q.speaker} {q.timestamp}'))
+
+        # 3. Social Media Content
+        if content.social_posts:
+            blocks.append(make_heading_block("Social Media Content", level=2))
+            for i, post in enumerate(content.social_posts, 1):
+                blocks.append(make_heading_block(f"Post {i}", level=3))
+                blocks.extend(markdown_to_notion_blocks(post))
+
+        # 4. Toggle Block: Full Diarized Transcript
+        blocks.append(make_toggle_block("Full Diarized Transcript", content.diarized_transcript))
+
+        initial_children = blocks[:100]
+
+        try:
+            page = self.client.pages.create(
+                parent={"database_id": db_id},
+                properties=properties,
+                children=initial_children,
+            )
+            page_id = page["id"]
+            url = page.get("url", f"https://notion.so/{page_id.replace('-', '')}")
+            return {"page_id": page_id, "url": url}
+        except Exception as e:
+            if "Status" in properties and ("status" in str(e).lower() or "select" in str(e).lower() or "option" in str(e).lower()):
+                del properties["Status"]
+                try:
+                    page = self.client.pages.create(
+                        parent={"database_id": db_id},
+                        properties=properties,
+                        children=initial_children,
+                    )
+                    page_id = page["id"]
+                    url = page.get("url", f"https://notion.so/{page_id.replace('-', '')}")
+                    return {"page_id": page_id, "url": url}
+                except Exception as inner_e:
+                    raise NotionIntegrationError(f"Failed to create Notion content page: {inner_e}")
+            raise NotionIntegrationError(f"Failed to create Notion content page: {e}")

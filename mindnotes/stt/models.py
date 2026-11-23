@@ -195,3 +195,53 @@ def install_ffmpeg_if_missing(force: bool = False) -> Optional[Path]:
         print(f"FFmpeg provisioned successfully at: {ffmpeg_bin}")
         return ffmpeg_bin
     return None
+
+
+def get_diarization_paths() -> dict[str, Path]:
+    """Return local file paths for diarization segmentation and embedding models."""
+    return {
+        "segmentation": MODELS_DIR / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx",
+        "embedding": MODELS_DIR / "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+    }
+
+
+def is_diarization_installed() -> bool:
+    """Check if both diarization model files exist locally."""
+    paths = get_diarization_paths()
+    return paths["segmentation"].is_file() and paths["embedding"].is_file()
+
+
+def install_diarization_models(force: bool = False) -> dict[str, Path]:
+    """Download and extract sherpa-onnx diarization models."""
+    paths = get_diarization_paths()
+    if is_diarization_installed() and not force:
+        return paths
+
+    config = load_config()
+    diar_cfg = config.get("diarization", {})
+    seg_url = diar_cfg.get(
+        "segmentation_url",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+    )
+    emb_url = diar_cfg.get(
+        "embedding_url",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+    )
+
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+
+    # 1. Segmentation model (Pyannote 3.0)
+    if force or not paths["segmentation"].is_file():
+        tar_path = MODELS_DIR / "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
+        download_with_progress(seg_url, tar_path, description="Fetching Pyannote Diarization Segmentation")
+        print(f"Extracting Pyannote model into {MODELS_DIR}...")
+        with tarfile.open(tar_path, "r:*") as tar:
+            tar.extractall(path=MODELS_DIR)
+        if tar_path.exists():
+            tar_path.unlink()
+
+    # 2. Embedding model (3DSpeaker ERes2Net)
+    if force or not paths["embedding"].is_file():
+        download_with_progress(emb_url, paths["embedding"], description="Fetching 3DSpeaker Embedding Model")
+
+    return paths

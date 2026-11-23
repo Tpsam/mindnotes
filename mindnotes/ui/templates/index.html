@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MINDNOTES BY OSE STUDIOS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Darker+Grotesque:wght@400;500;600;700;800;900&family=Syne:wght@700;800;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-primary: #080D54;
+      --bg-card: #000000;
+      --bg-card-translucent: rgba(0, 0, 0, 0.75);
+      --bg-card-glow: rgba(8, 13, 84, 0.85);
+      --text-white: #FFFFFF;
+      --text-muted: rgba(255, 255, 255, 0.7);
+      --text-dim: rgba(255, 255, 255, 0.45);
+      --accent-cyan: #33DAFF;
+      --accent-electric: #177DFA;
+      --accent-lime: #AEE37B;
+      --accent-amber: #FFDA33;
+      --accent-warm: #B06C49;
+      --border-subtle: rgba(51, 218, 255, 0.18);
+      --border-highlight: rgba(51, 218, 255, 0.4);
+      --font-display: 'Parafina', 'Syne', sans-serif;
+      --font-body: 'Darker Grotesque', 'Inter', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-primary);
+      background-image: radial-gradient(circle at 15% 20%, rgba(23, 125, 250, 0.22) 0%, transparent 45%),
+                        radial-gradient(circle at 85% 80%, rgba(51, 218, 255, 0.15) 0%, transparent 50%);
+      color: var(--text-white);
+      font-family: var(--font-body);
+      font-size: 19px;
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* TYPOGRAPHY RULES */
+    h1, h2, h3, h4, .all-caps-title, .nav-brand, .badge, .tab-btn {
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 800;
+    }
+
+    /* HEADER */
+    header {
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 18px 40px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .brand-title {
+      font-size: 24px;
+      color: var(--text-white);
+      letter-spacing: 0.08em;
+    }
+
+    .brand-title span {
+      color: var(--accent-cyan);
+    }
+
+    .brand-tagline {
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      color: var(--accent-lime);
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0, 0, 0, 0.6);
+      border: 1px solid var(--border-subtle);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      color: var(--text-white);
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent-lime);
+      box-shadow: 0 0 10px var(--accent-lime);
+      animation: pulse 2s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.85); }
+    }
+
+    /* MAIN CONTAINER */
+    main {
+      flex: 1;
+      max-width: 1280px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 36px 24px 60px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 32px;
+    }
+
+    @media (max-width: 992px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* CARD STYLING */
+    .panel {
+      background: var(--bg-card-translucent);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      backdrop-filter: blur(10px);
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding-bottom: 16px;
+    }
+
+    .panel-header h2 {
+      font-size: 20px;
+      color: var(--text-white);
+    }
+
+    /* MODE TOGGLE */
+    .mode-switch-wrap {
+      display: flex;
+      background: #000000;
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+    }
+
+    .mode-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 10px 16px;
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      font-size: 15px;
+      letter-spacing: 0.05em;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .mode-btn.active {
+      background: var(--accent-electric);
+      color: var(--text-white);
+      box-shadow: 0 4px 14px rgba(23, 125, 250, 0.4);
+    }
+
+    /* DROPZONE */
+    .dropzone {
+      border: 2px dashed var(--border-subtle);
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.4);
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent-cyan);
+      background: rgba(51, 218, 255, 0.06);
+      transform: translateY(-2px);
+    }
+
+    .dropzone-icon {
+      width: 52px;
+      height: 52px;
+      color: var(--accent-cyan);
+    }
+
+    .dropzone-title {
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      font-size: 18px;
+      color: var(--text-white);
+    }
+
+    .dropzone-hint {
+      font-size: 16px;
+      color: var(--text-muted);
+    }
+
+    .file-input {
+      display: none;
+    }
+
+    .selected-file-badge {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      background: rgba(174, 227, 123, 0.12);
+      border: 1px solid var(--accent-lime);
+      color: var(--accent-lime);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    /* FORM CONTROLS */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    label {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      font-family: var(--font-display);
+      letter-spacing: 0.05em;
+    }
+
+    select, input[type="text"] {
+      background: #000000;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      color: var(--text-white);
+      padding: 10px 14px;
+      font-family: var(--font-body);
+      font-size: 18px;
+      outline: none;
+      transition: border 0.2s;
+    }
+
+    select:focus, input[type="text"]:focus {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 8px rgba(51, 218, 255, 0.3);
+    }
+
+    /* BUTTONS */
+    .btn-primary {
+      background: var(--accent-electric);
+      border: none;
+      color: var(--text-white);
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      font-size: 17px;
+      letter-spacing: 0.06em;
+      padding: 14px 24px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      transition: all 0.25s ease;
+      box-shadow: 0 6px 18px rgba(23, 125, 250, 0.35);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #258aff;
+      box-shadow: 0 8px 24px rgba(51, 218, 255, 0.45);
+      transform: translateY(-2px);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    /* PROGRESS CONTAINER */
+    .progress-box {
+      display: none;
+      background: #000000;
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 20px;
+      gap: 12px;
+      flex-direction: column;
+    }
+
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      font-size: 15px;
+      color: var(--accent-cyan);
+    }
+
+    .progress-track {
+      background: rgba(255, 255, 255, 0.1);
+      height: 8px;
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-fill {
+      background: linear-gradient(90deg, var(--accent-electric), var(--accent-cyan), var(--accent-lime));
+      height: 100%;
+      width: 0%;
+      transition: width 0.35s ease;
+    }
+
+    /* OUTPUT AREA */
+    .output-panel {
+      position: relative;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 12px;
+      overflow-x: auto;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-dim);
+      font-size: 14px;
+      padding: 6px 14px;
+      cursor: pointer;
+      border-radius: 6px;
+      transition: all 0.2s ease;
+    }
+
+    .tab-btn.active {
+      color: var(--accent-cyan);
+      background: rgba(51, 218, 255, 0.1);
+    }
+
+    .output-container {
+      background: #000000;
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 24px;
+      min-height: 420px;
+      max-height: 600px;
+      overflow-y: auto;
+      color: var(--text-white);
+      font-size: 18px;
+    }
+
+    .output-empty {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: var(--text-dim);
+      text-align: center;
+      min-height: 380px;
+    }
+
+    .quote-card {
+      border-left: 4px solid var(--accent-cyan);
+      background: rgba(255, 255, 255, 0.03);
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      border-radius: 0 8px 8px 0;
+    }
+
+    .quote-text {
+      font-style: italic;
+      color: var(--text-white);
+      margin-bottom: 6px;
+    }
+
+    .quote-author {
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      font-size: 14px;
+      color: var(--accent-lime);
+    }
+
+    .notion-btn {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--accent-lime);
+      color: var(--accent-lime);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      font-size: 14px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s ease;
+    }
+
+    .notion-btn:hover {
+      background: var(--accent-lime);
+      color: #000000;
+    }
+
+    /* FOOTER */
+    footer {
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(0, 0, 0, 0.7);
+      padding: 18px 40px;
+      text-align: center;
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      color: var(--text-dim);
+    }
+
+    footer span {
+      color: var(--accent-cyan);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header>
+    <div class="brand-wrap">
+      <div class="brand-title">MINDNOTES <span>BY OSE STUDIOS</span></div>
+      <div class="brand-tagline">Stories That Move</div>
+    </div>
+    <div class="status-badge">
+      <div class="status-dot"></div>
+      <span>Engine Ready (Local CPU)</span>
+    </div>
+  </header>
+
+  <!-- MAIN APP -->
+  <main>
+    <!-- LEFT PANEL: INGESTION -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Audio Ingestion</h2>
+        <div class="mode-switch-wrap">
+          <button type="button" class="mode-btn active" id="btn-mode-notes" onclick="setMode('notes')">Quick Notes</button>
+          <button type="button" class="mode-btn" id="btn-mode-content" onclick="setMode('content')">Content Mode</button>
+        </div>
+      </div>
+
+      <!-- DROPZONE -->
+      <div class="dropzone" id="dropzone" onclick="document.getElementById('file-input').click()">
+        <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <div class="dropzone-title">Drop Audio or Video Files Here</div>
+        <div class="dropzone-hint">Supports .mp3, .m4a, .wav, .mp4 • Click to browse</div>
+        <div class="selected-file-badge" id="file-badge">
+          <span id="file-name-label">Selected file</span>
+        </div>
+        <input type="file" id="file-input" class="file-input" accept=".mp3,.m4a,.wav,.mp4" onchange="handleFileSelected(event)">
+      </div>
+
+      <!-- CONTROLS -->
+      <div class="controls-grid">
+        <div class="form-group">
+          <label for="profile-select">STT Model Profile</label>
+          <select id="profile-select">
+            <option value="fast" selected>Fast (Whisper Small ONNX)</option>
+            <option value="parakeet">Parakeet (NeMo CTC FastConformer)</option>
+            <option value="accurate">Accurate (Whisper Medium ONNX)</option>
+          </select>
+        </div>
+
+        <div class="form-group" id="group-project">
+          <label for="project-select">Project Tag</label>
+          <select id="project-select">
+            <option value="LIAS S2" selected>LIAS S2</option>
+            <option value="Throughline">Throughline</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group" id="group-speakers" style="display: none;">
+        <label for="speakers-input">Speaker Names (Comma Separated)</label>
+        <input type="text" id="speakers-input" placeholder="e.g. Samuel, Guest or Host, Guest">
+      </div>
+
+      <!-- ACTION BUTTON -->
+      <button type="button" class="btn-primary" id="btn-submit" onclick="startProcessing()" disabled>
+        <span>Start Speech-to-Knowledge Pipeline</span>
+      </button>
+
+      <!-- LIVE PROGRESS -->
+      <div class="progress-box" id="progress-box">
+        <div class="progress-header">
+          <span id="progress-stage">Initializing...</span>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL: SYNTHESIZED OUTPUT -->
+    <div class="panel output-panel">
+      <div class="panel-header">
+        <h2 id="result-title">Synthesized Output</h2>
+        <a id="notion-link" class="notion-btn" href="#" target="_blank" style="display: none;">
+          <span>Open in Notion</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <line x1="10" y1="14" x2="21" y2="3"></line>
+          </svg>
+        </a>
+      </div>
+
+      <!-- TABS -->
+      <div class="tabs" id="output-tabs">
+        <button class="tab-btn active" onclick="switchTab('notes')">Summary / Notes</button>
+        <button class="tab-btn" id="tab-quotes-btn" onclick="switchTab('quotes')" style="display: none;">Pull Quotes</button>
+        <button class="tab-btn" id="tab-social-btn" onclick="switchTab('social')" style="display: none;">Social Media</button>
+        <button class="tab-btn" onclick="switchTab('transcript')">Full Transcript</button>
+      </div>
+
+      <!-- CONTENT DISPLAY -->
+      <div class="output-container" id="output-content">
+        <div class="output-empty">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color: var(--text-dim);">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+            <polyline points="10 9 9 9 8 9"></polyline>
+          </svg>
+          <div>Upload or drop an audio file on the left to begin synthesis.</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- FOOTER -->
+  <footer>
+    MINDNOTES • <span>OSE STUDIOS</span> • STORIES THAT MOVE
+  </footer>
+
+  <script>
+    let currentMode = 'notes';
+    let selectedFile = null;
+    let activeResultData = null;
+    let activeTab = 'notes';
+
+    function setMode(mode) {
+      currentMode = mode;
+      document.getElementById('btn-mode-notes').classList.toggle('active', mode === 'notes');
+      document.getElementById('btn-mode-content').classList.toggle('active', mode === 'content');
+      document.getElementById('group-speakers').style.display = mode === 'content' ? 'flex' : 'none';
+      document.getElementById('group-project').style.display = mode === 'content' ? 'flex' : 'none';
+      document.getElementById('tab-quotes-btn').style.display = mode === 'content' ? 'inline-block' : 'none';
+      document.getElementById('tab-social-btn').style.display = mode === 'content' ? 'inline-block' : 'none';
+    }
+
+    function handleFileSelected(e) {
+      if (e.target.files && e.target.files[0]) {
+        selectedFile = e.target.files[0];
+        document.getElementById('file-badge').style.display = 'inline-flex';
+        document.getElementById('file-name-label').textContent = `${selectedFile.name} (${(selectedFile.size / (1024*1024)).toFixed(1)} MB)`;
+        document.getElementById('btn-submit').disabled = false;
+      }
+    }
+
+    // Drag and drop handlers
+    const dropzone = document.getElementById('dropzone');
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        selectedFile = e.dataTransfer.files[0];
+        document.getElementById('file-badge').style.display = 'inline-flex';
+        document.getElementById('file-name-label').textContent = `${selectedFile.name} (${(selectedFile.size / (1024*1024)).toFixed(1)} MB)`;
+        document.getElementById('btn-submit').disabled = false;
+      }
+    });
+
+    async function startProcessing() {
+      if (!selectedFile) return;
+
+      const btn = document.getElementById('btn-submit');
+      btn.disabled = true;
+
+      const progressBox = document.getElementById('progress-box');
+      const progressStage = document.getElementById('progress-stage');
+      const progressPct = document.getElementById('progress-pct');
+      const progressFill = document.getElementById('progress-fill');
+
+      progressBox.style.display = 'flex';
+      progressStage.textContent = 'Uploading audio file...';
+      progressPct.textContent = '5%';
+      progressFill.style.width = '5%';
+
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      formData.append('mode', currentMode);
+      formData.append('profile', document.getElementById('profile-select').value);
+      formData.append('project', document.getElementById('project-select').value);
+      formData.append('speakers', document.getElementById('speakers-input').value);
+
+      try {
+        const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData });
+        const uploadData = await uploadRes.json();
+        const jobId = uploadData.job_id;
+
+        // Listen for SSE progress updates
+        const evtSource = new EventSource(`/api/progress/${jobId}`);
+        evtSource.onmessage = async (event) => {
+          const data = JSON.parse(event.data);
+          if (data.type === 'progress') {
+            const stepLabels = {
+              'normalizing': 'Normalizing audio via FFmpeg...',
+              'transcribing': 'Transcribing speech with ONNX STT...',
+              'diarizing': 'Detecting speakers via Pyannote ONNX...',
+              'structuring': 'Synthesizing knowledge via DeepSeek LLM...',
+              'caching': 'Writing local JSON & Markdown cache...',
+              'syncing_notion': 'Pushing structured blocks to Notion DB...',
+              'done': 'Processing completed successfully!'
+            };
+            progressStage.textContent = stepLabels[data.step] || data.step;
+            progressPct.textContent = `${data.percent}%`;
+            progressFill.style.width = `${data.percent}%`;
+          } else if (data.type === 'completed') {
+            evtSource.close();
+            progressStage.textContent = 'Complete!';
+            progressPct.textContent = '100%';
+            progressFill.style.width = '100%';
+            btn.disabled = false;
+            await loadResult(jobId);
+          } else if (data.type === 'error') {
+            evtSource.close();
+            progressStage.textContent = `Error: ${data.message}`;
+            progressStage.style.color = '#ff6b6b';
+            btn.disabled = false;
+          }
+        };
+      } catch (err) {
+        progressStage.textContent = `Upload failed: ${err.message}`;
+        btn.disabled = false;
+      }
+    }
+
+    async function loadResult(jobId) {
+      try {
+        const res = await fetch(`/api/result/${jobId}`);
+        const resultPayload = await res.json();
+        activeResultData = resultPayload.data;
+
+        document.getElementById('result-title').textContent = activeResultData.title || 'Synthesized Output';
+
+        if (activeResultData.notion_url) {
+          const nLink = document.getElementById('notion-link');
+          nLink.href = activeResultData.notion_url;
+          nLink.style.display = 'inline-flex';
+        }
+
+        renderCurrentTab();
+      } catch (e) {
+        console.error('Failed to load result:', e);
+      }
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      event.target.classList.add('active');
+      renderCurrentTab();
+    }
+
+    function renderCurrentTab() {
+      if (!activeResultData) return;
+
+      const container = document.getElementById('output-content');
+      container.innerHTML = '';
+
+      if (activeTab === 'notes') {
+        const data = activeResultData.structured_data || {};
+        const content = currentMode === 'notes' ? (data.body_markdown || '') : (data.show_notes || '');
+        container.innerHTML = `
+          <h2 style="color: var(--accent-cyan); margin-bottom: 12px; font-size: 22px;">${activeResultData.title || ''}</h2>
+          <div style="margin-bottom: 16px;">
+            ${(activeResultData.tags || []).map(t => `<span style="background: rgba(51, 218, 255, 0.15); border: 1px solid var(--border-subtle); color: var(--accent-cyan); padding: 3px 10px; border-radius: 999px; font-size: 13px; margin-right: 6px;">#${t}</span>`).join('')}
+          </div>
+          <div style="white-space: pre-wrap; line-height: 1.6;">${escapeHtml(content)}</div>
+        `;
+      } else if (activeTab === 'quotes') {
+        const quotes = activeResultData.structured_data?.pull_quotes || [];
+        if (quotes.length === 0) {
+          container.innerHTML = '<div class="output-empty">No pull quotes extracted for this run.</div>';
+          return;
+        }
+        container.innerHTML = quotes.map(q => `
+          <div class="quote-card">
+            <div class="quote-text">"${escapeHtml(q.quote)}"</div>
+            <div class="quote-author">— ${escapeHtml(q.speaker)} ${escapeHtml(q.timestamp)}</div>
+          </div>
+        `).join('');
+      } else if (activeTab === 'social') {
+        const posts = activeResultData.structured_data?.social_posts || [];
+        if (posts.length === 0) {
+          container.innerHTML = '<div class="output-empty">No social posts drafted for this run.</div>';
+          return;
+        }
+        container.innerHTML = posts.map((p, idx) => `
+          <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 18px; margin-bottom: 16px;">
+            <div style="font-family: var(--font-display); text-transform: uppercase; color: var(--accent-lime); font-size: 14px; margin-bottom: 8px;">Post Draft ${idx+1}</div>
+            <div style="white-space: pre-wrap; line-height: 1.6;">${escapeHtml(p)}</div>
+          </div>
+        `).join('');
+      } else if (activeTab === 'transcript') {
+        container.innerHTML = `
+          <div style="font-family: monospace; white-space: pre-wrap; font-size: 16px; line-height: 1.7; color: rgba(255,255,255,0.9);">
+            ${escapeHtml(activeResultData.verbatim_transcript || 'No transcript available.')}
+          </div>
+        `;
+      }
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+  </script>
+</body>
+</html>

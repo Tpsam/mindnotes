@@ -67,6 +67,17 @@ def make_bullet_block(text: str) -> Dict[str, Any]:
     }
 
 
+def make_quote_block(text: str) -> Dict[str, Any]:
+    """Create a Notion quote block."""
+    return {
+        "object": "block",
+        "type": "quote",
+        "quote": {
+            "rich_text": make_rich_text(text),
+        },
+    }
+
+
 def make_toggle_block(title: str, content: str) -> Dict[str, Any]:
     """
     Create a Notion toggle block containing the verbatim transcript as children.

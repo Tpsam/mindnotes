@@ -105,6 +105,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "diarization": {
         "default_speakers": 2,
         "threshold": 0.6,
+        "segmentation_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+        "embedding_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
     },
     "content": {
         "default_project": "Other",

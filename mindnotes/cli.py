@@ -122,6 +122,7 @@ def run_process(
     mode: str = "notes",
     profile: Optional[str] = None,
     project: Optional[str] = None,
+    speakers: Optional[str] = None,
     no_move: bool = False,
 ):
     """Execute run command."""
@@ -129,12 +130,15 @@ def run_process(
         rprint(f"[red]Error: Audio file not found at {file_path}[/red]")
         sys.exit(1)
 
+    speaker_list = [s.strip() for s in speakers.split(",") if s.strip()] if speakers else None
+
     try:
         res = process_audio(
             file_path=file_path,
             mode=mode,
             model_profile=profile,
             project=project,
+            speaker_names=speaker_list,
             move_file=not no_move,
         )
         rprint("\n[bold green]Pipeline Run Completed![/bold green]")
@@ -147,6 +151,53 @@ def run_process(
     except Exception as e:
         rprint(f"\n[bold red]Pipeline failed:[/bold red] {e}")
         sys.exit(1)
+
+
+def run_ui(port: int = 8000, host: str = "127.0.0.1", no_browser: bool = False):
+    """Launch the Mindnotes Local Web UI by OSE Studios."""
+    import threading
+    import time
+    import webbrowser
+    import uvicorn
+    from mindnotes.ui.app import app
+
+    url = f"http://{host}:{port}"
+    rprint("[bold cyan]MINDNOTES BY OSE STUDIOS[/bold cyan] • [green]Stories That Move[/green]")
+    rprint(f"• Launching local Web UI at: [bold green]{url}[/bold green]")
+    rprint("[dim]Press Ctrl+C to stop the local server.[/dim]\n")
+
+    if not no_browser:
+        def _open():
+            time.sleep(1.2)
+            webbrowser.open(url)
+        threading.Thread(target=_open, daemon=True).start()
+
+    uvicorn.run(app, host=host, port=port, log_level="info")
+
+
+def run_sendto(action: str):
+    """Execute sendto command for Windows Explorer context menu integration."""
+    from mindnotes.watcher.sendto import enable_sendto, disable_sendto, is_sendto_enabled
+
+    act = action.lower()
+    if act == "enable":
+        try:
+            shortcuts = enable_sendto()
+            rprint("[bold green]Windows 'Send To' shortcuts enabled![/bold green]")
+            rprint(f"• Quick Notes:  {shortcuts['notes']}")
+            rprint(f"• Content Mode: {shortcuts['content']}")
+            rprint("You can now right-click any audio file in Windows Explorer -> 'Send to' -> 'Mindnotes'!")
+        except Exception as e:
+            rprint(f"[bold red]Failed to enable SendTo shortcuts:[/bold red] {e}")
+    elif act == "disable":
+        disable_sendto()
+        rprint("[bold yellow]'Send To' shortcuts disabled.[/bold yellow]")
+    elif act == "status":
+        enabled = is_sendto_enabled()
+        status_text = "[bold green]ENABLED[/bold green]" if enabled else "[yellow]DISABLED[/yellow]"
+        rprint(f"Mindnotes Windows 'Send To' menu integration: {status_text}")
+    else:
+        rprint(f"[red]Unknown action '{action}'. Use 'enable', 'disable', or 'status'.[/red]")
 
 
 def run_watch():
@@ -297,13 +348,33 @@ try:
         mode: str = typer.Option("notes", "--mode", "-m"),
         profile: Optional[str] = typer.Option(None, "--profile", "-p", help="Model profile ('fast', 'accurate', 'parakeet'). Defaults to config.yaml"),
         project: Optional[str] = typer.Option(None, "--project"),
+        speakers: Optional[str] = typer.Option(None, "--speakers", help="Comma-separated speaker names (e.g. 'Host,Guest')"),
         no_move: bool = typer.Option(False, "--no-move"),
     ):
-        run_process(file_path=file_path, mode=mode, profile=profile, project=project, no_move=no_move)
+        run_process(
+            file_path=file_path,
+            mode=mode,
+            profile=profile,
+            project=project,
+            speakers=speakers,
+            no_move=no_move,
+        )
 
     @app.command(name="watch")
     def typer_watch():
         run_watch()
+
+    @app.command(name="ui")
+    def typer_ui(
+        port: int = typer.Option(8000, "--port"),
+        host: str = typer.Option("127.0.0.1", "--host"),
+        no_browser: bool = typer.Option(False, "--no-browser"),
+    ):
+        run_ui(port=port, host=host, no_browser=no_browser)
+
+    @app.command(name="sendto")
+    def typer_sendto(action: str = typer.Argument("status")):
+        run_sendto(action=action)
 
     @app.command(name="autostart")
     def typer_autostart(action: str = typer.Argument("status")):
@@ -341,10 +412,21 @@ except ImportError:
         run_p.add_argument("-m", "--mode", default="notes", help="Mode: notes or content")
         run_p.add_argument("-p", "--profile", default=None, help="Profile ('fast', 'accurate', 'parakeet'). Defaults to config.yaml")
         run_p.add_argument("--project", default=None, help="Project name")
+        run_p.add_argument("--speakers", default=None, help="Comma-separated speaker names")
         run_p.add_argument("--no-move", action="store_true", help="Do not move source file to processed/")
 
         # watch
         subparsers.add_parser("watch", help="Start foreground folder watcher")
+
+        # ui
+        ui_p = subparsers.add_parser("ui", help="Launch Mindnotes Local Web UI")
+        ui_p.add_argument("--port", type=int, default=8000, help="Port to bind")
+        ui_p.add_argument("--host", default="127.0.0.1", help="Host interface")
+        ui_p.add_argument("--no-browser", action="store_true", help="Do not open browser automatically")
+
+        # sendto
+        send_p = subparsers.add_parser("sendto", help="Manage Windows Explorer 'Send To' context menu")
+        send_p.add_argument("action", nargs="?", default="status", choices=["enable", "disable", "status"])
 
         # autostart
         auto_p = subparsers.add_parser("autostart", help="Manage Windows login background autostart")
@@ -367,10 +449,15 @@ except ImportError:
                 mode=args.mode,
                 profile=args.profile,
                 project=args.project,
+                speakers=args.speakers,
                 no_move=args.no_move,
             )
         elif args.command == "watch":
             run_watch()
+        elif args.command == "ui":
+            run_ui(port=args.port, host=args.host, no_browser=args.no_browser)
+        elif args.command == "sendto":
+            run_sendto(args.action)
         elif args.command == "autostart":
             run_autostart(args.action)
         elif args.command == "notion":
