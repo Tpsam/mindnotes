@@ -78,6 +78,23 @@ def make_quote_block(text: str) -> Dict[str, Any]:
     }
 
 
+def make_callout_block(text: str, emoji: str = "🎙️") -> Dict[str, Any]:
+    """Create a Notion callout block with an emoji icon."""
+    return {
+        "object": "block",
+        "type": "callout",
+        "callout": {
+            "rich_text": make_rich_text(text),
+            "icon": {"type": "emoji", "emoji": emoji},
+        },
+    }
+
+
+def make_divider_block() -> Dict[str, Any]:
+    """Create a Notion divider block."""
+    return {"object": "block", "type": "divider", "divider": {}}
+
+
 def make_toggle_block(title: str, content: str) -> Dict[str, Any]:
     """
     Create a Notion toggle block containing the verbatim transcript as children.

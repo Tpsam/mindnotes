@@ -1,5 +1,7 @@
 from mindnotes.notion.blocks import (
     chunk_text,
+    make_callout_block,
+    make_divider_block,
     make_rich_text,
     make_toggle_block,
     markdown_to_notion_blocks,
@@ -16,6 +18,20 @@ def test_chunk_text():
     assert len(chunks) == 2
     assert len(chunks[0]) == 2000
     assert len(chunks[1]) == 500
+
+
+def test_make_callout_block():
+    callout = make_callout_block("This is an important takeaway.", emoji="💡")
+    assert callout["object"] == "block"
+    assert callout["type"] == "callout"
+    assert callout["callout"]["icon"]["emoji"] == "💡"
+    assert callout["callout"]["rich_text"][0]["text"]["content"] == "This is an important takeaway."
+
+
+def test_make_divider_block():
+    divider = make_divider_block()
+    assert divider["object"] == "block"
+    assert divider["type"] == "divider"
 
 
 def test_make_toggle_block():
@@ -42,3 +58,4 @@ Here is a paragraph of regular text.
     assert blocks[2]["type"] == "paragraph"
     assert blocks[3]["type"] == "bulleted_list_item"
     assert blocks[4]["type"] == "bulleted_list_item"
+

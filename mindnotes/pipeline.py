@@ -30,7 +30,7 @@ from mindnotes.stt.diarizer import (
 )
 from mindnotes.stt.engine import TranscriptionEngine
 from mindnotes.structuring.cleanup import clean_transcript
-from mindnotes.structuring.content import StructuredContent, structure_content_cascade
+from mindnotes.structuring.content import EpisodeContext, StructuredContent, structure_content_cascade
 from mindnotes.structuring.notes import structure_quick_note
 
 
@@ -55,6 +55,8 @@ def process_audio(
     model_profile: Optional[str] = None,
     project: Optional[str] = None,
     speaker_names: Optional[List[str]] = None,
+    skip_diarization: bool = False,
+    context: Optional[EpisodeContext] = None,
     move_file: bool = True,
     progress_callback: Optional[Callable[[str, float], None]] = None,
 ) -> Dict[str, Any]:
@@ -67,6 +69,8 @@ def process_audio(
         model_profile: STT profile ("fast", "accurate", "parakeet"). Defaults to config.yaml.
         project: Project tag (e.g. "LIAS S2") for content mode.
         speaker_names: Optional human-readable speaker names (e.g. ["Host", "Guest"]).
+        skip_diarization: Whether to skip neural speaker diarization pass (fast mode).
+        context: Optional user-supplied EpisodeContext for content structuring.
         move_file: Whether to move source audio to ~/Mindnotes/processed/ when done.
         progress_callback: Optional progress reporter (step_name, percent 0.0-1.0).
 
@@ -107,31 +111,41 @@ def process_audio(
     structured_note = None
 
     if mode == "content":
-        notify("diarizing", 0.55)
-        print("Running speaker diarization...")
-        try:
-            with wave.open(str(normalized_wav), "rb") as wf:
-                raw_bytes = wf.readframes(wf.getnframes())
-            try:
-                import numpy as np
-                samples = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
-            except ImportError:
-                import array
-                pcm_data = array.array("h", raw_bytes)
-                samples = [s / 32768.0 for s in pcm_data]
-
-            diarizer = SpeakerDiarizer(speaker_names=speaker_names)
-            diar_turns = diarizer.diarize_samples(samples)
-            aligned_turns = align_stt_with_diarization(transcription.segments, diar_turns)
-            verbatim_transcript = format_diarized_transcript(aligned_turns)
-        except Exception as e:
-            print(f"Notice: Diarization skipped ({e}). Falling back to STT timestamps.")
+        if skip_diarization:
+            notify("structuring", 0.6)
+            print("Fast Mode enabled: Skipping neural speaker diarization pass.")
             if len(transcription.segments) > 1:
                 verbatim_transcript = "\n\n".join(
                     f"{s.format_timestamp()} {s.text}" for s in transcription.segments if s.text
                 )
             else:
                 verbatim_transcript = raw_transcript
+        else:
+            notify("diarizing", 0.55)
+            print("Running speaker diarization...")
+            try:
+                with wave.open(str(normalized_wav), "rb") as wf:
+                    raw_bytes = wf.readframes(wf.getnframes())
+                try:
+                    import numpy as np
+                    samples = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+                except ImportError:
+                    import array
+                    pcm_data = array.array("h", raw_bytes)
+                    samples = [s / 32768.0 for s in pcm_data]
+
+                diarizer = SpeakerDiarizer(speaker_names=speaker_names)
+                diar_turns = diarizer.diarize_samples(samples)
+                aligned_turns = align_stt_with_diarization(transcription.segments, diar_turns)
+                verbatim_transcript = format_diarized_transcript(aligned_turns)
+            except Exception as e:
+                print(f"Notice: Diarization skipped ({e}). Falling back to STT timestamps.")
+                if len(transcription.segments) > 1:
+                    verbatim_transcript = "\n\n".join(
+                        f"{s.format_timestamp()} {s.text}" for s in transcription.segments if s.text
+                    )
+                else:
+                    verbatim_transcript = raw_transcript
     else:
         # Notes Mode: verbatim transcript with timestamps if chunked
         if len(transcription.segments) > 1:
@@ -171,20 +185,11 @@ def process_audio(
         structured_content = structure_content_cascade(
             diarized_transcript=verbatim_transcript,
             project=proj_val,
+            context=context,
         )
         title = structured_content.title
         tags = structured_content.tags
-        structured_data = {
-            "title": structured_content.title,
-            "show_notes": structured_content.show_notes,
-            "pull_quotes": [
-                {"quote": q.quote, "speaker": q.speaker, "timestamp": q.timestamp}
-                for q in structured_content.pull_quotes
-            ],
-            "social_posts": structured_content.social_posts,
-            "tags": structured_content.tags,
-            "project": structured_content.project,
-        }
+        structured_data = structured_content.to_dict()
 
     # 6. Local-First Caching (Always saved BEFORE any network call)
     notify("caching", 0.9)
@@ -260,4 +265,5 @@ def process_audio(
         "error": sync_error,
         "cache_file": str(json_cache_path),
         "processed_file": str(processed_file_path) if processed_file_path else None,
+        "structured_content": structured_content.to_dict() if structured_content else None,
     }

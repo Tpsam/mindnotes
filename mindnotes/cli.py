@@ -8,6 +8,7 @@ Runs out-of-the-box with standard library argparse if Typer is not installed.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Optional
@@ -23,6 +24,7 @@ from mindnotes.config import (
 )
 from mindnotes.pipeline import process_audio
 from mindnotes.storage.cache import get_unsynced_runs, update_sync_status
+from mindnotes.structuring.content import EpisodeContext
 from mindnotes.stt.models import (
     install_ffmpeg_if_missing,
     install_model,
@@ -124,6 +126,13 @@ def run_process(
     project: Optional[str] = None,
     speakers: Optional[str] = None,
     no_move: bool = False,
+    skip_diarization: bool = False,
+    working_title: Optional[str] = None,
+    format: Optional[str] = None,
+    big_question: Optional[str] = None,
+    core_takeaway: Optional[str] = None,
+    audience: Optional[str] = None,
+    anonymity_notes: Optional[str] = None,
 ):
     """Execute run command."""
     if not file_path.exists():
@@ -132,6 +141,17 @@ def run_process(
 
     speaker_list = [s.strip() for s in speakers.split(",") if s.strip()] if speakers else None
 
+    context: Optional[EpisodeContext] = None
+    if mode == "content" or any([working_title, format, big_question, core_takeaway, audience, anonymity_notes]):
+        context = EpisodeContext(
+            working_title=working_title or "",
+            format=format or "discussion",
+            big_question=big_question or "",
+            core_takeaway=core_takeaway or "",
+            audience=audience or "",
+            anonymity_notes=anonymity_notes or "",
+        )
+
     try:
         res = process_audio(
             file_path=file_path,
@@ -139,6 +159,8 @@ def run_process(
             model_profile=profile,
             project=project,
             speaker_names=speaker_list,
+            skip_diarization=skip_diarization,
+            context=context,
             move_file=not no_move,
         )
         rprint("\n[bold green]Pipeline Run Completed![/bold green]")
@@ -151,6 +173,105 @@ def run_process(
     except Exception as e:
         rprint(f"\n[bold red]Pipeline failed:[/bold red] {e}")
         sys.exit(1)
+
+
+def run_batch(
+    dir_path: Path,
+    mode: str = "content",
+    profile: Optional[str] = None,
+    project: Optional[str] = None,
+    no_diarize: bool = False,
+    no_move: bool = False,
+):
+    """
+    Batch process an entire directory of audio files.
+    Scans for audio files, processes each with error isolation, and prints a summary.
+    """
+    if not dir_path.exists() or not dir_path.is_dir():
+        rprint(f"[red]Error: Directory not found at {dir_path}[/red]")
+        sys.exit(1)
+
+    audio_extensions = ('.mp3', '.m4a', '.wav', '.flac', '.ogg', '.mp4')
+    audio_files = [
+        f for f in sorted(dir_path.iterdir())
+        if f.is_file() and f.suffix.lower() in audio_extensions
+    ]
+
+    if not audio_files:
+        rprint(f"[yellow]No audio files matching {audio_extensions} found in {dir_path}[/yellow]")
+        return
+
+    rprint(f"\n[bold cyan]=== Mindnotes Batch Processing ===[/bold cyan]")
+    rprint(f"Directory: [bold]{dir_path}[/bold]")
+    rprint(f"Found [bold green]{len(audio_files)}[/bold green] audio file(s) to process (Mode: {mode.upper()})\n")
+
+    if HAS_RICH and console:
+        file_table = Table(title="Audio Files Queue", show_lines=False)
+        file_table.add_column("#", justify="right", style="dim", width=4)
+        file_table.add_column("Filename", style="bold")
+        file_table.add_column("Size", justify="right")
+        for i, f in enumerate(audio_files, 1):
+            size_mb = f.stat().st_size / (1024 * 1024)
+            file_table.add_row(str(i), f.name, f"{size_mb:.1f} MB")
+        console.print(file_table)
+    else:
+        for i, f in enumerate(audio_files, 1):
+            rprint(f"  {i}. {f.name}")
+
+    rprint("")
+    successes = []
+    failures = []
+
+    for idx, f in enumerate(audio_files, 1):
+        rprint(f"\n[bold cyan]------------------------------------------------------------[/bold cyan]")
+        rprint(f"[bold cyan]Batch [{idx}/{len(audio_files)}]: Processing {f.name}...[/bold cyan]")
+        rprint(f"[bold cyan]------------------------------------------------------------[/bold cyan]")
+        try:
+            res = process_audio(
+                file_path=f,
+                mode=mode,
+                model_profile=profile,
+                project=project,
+                skip_diarization=no_diarize,
+                move_file=not no_move,
+            )
+            successes.append({
+                "file": f.name,
+                "title": res.get("title", "Untitled"),
+                "id": res.get("id", ""),
+                "synced": res.get("synced", False),
+                "notion_url": res.get("notion_url", ""),
+            })
+            rprint(f"[bold green]✓ Succeeded:[/bold green] {f.name} -> \"{res.get('title')}\"")
+        except Exception as e:
+            rprint(f"[bold red]✗ Failed processing {f.name}:[/bold red] {e}")
+            failures.append({
+                "file": f.name,
+                "error": str(e),
+            })
+
+    # Summary table
+    rprint(f"\n[bold cyan]============================================================[/bold cyan]")
+    rprint(f"[bold cyan]=== Batch Processing Summary ===[/bold cyan]")
+    rprint(f"Total: {len(audio_files)} | Succeeded: [bold green]{len(successes)}[/bold green] | Failed: [bold red]{len(failures)}[/bold red]\n")
+
+    if HAS_RICH and console:
+        summary_table = Table(title="Batch Processing Results", show_lines=True)
+        summary_table.add_column("File", style="bold")
+        summary_table.add_column("Status")
+        summary_table.add_column("Details")
+        for s in successes:
+            sync_label = " [green](Synced to Notion)[/green]" if s["synced"] else " [dim](Local Cache)[/dim]"
+            summary_table.add_row(s["file"], "[bold green]Success[/bold green]", f"{s['title']}{sync_label}")
+        for fl in failures:
+            summary_table.add_row(fl["file"], "[bold red]Failed[/bold red]", fl["error"])
+        console.print(summary_table)
+    else:
+        for s in successes:
+            rprint(f"  [green]✓[/green] {s['file']}: {s['title']}")
+        for fl in failures:
+            rprint(f"  [red]✗[/red] {fl['file']}: {fl['error']}")
+    rprint("")
 
 
 def run_ui(port: int = 8000, host: str = "127.0.0.1", no_browser: bool = False):
@@ -344,12 +465,19 @@ try:
 
     @app.command(name="run")
     def typer_run(
-        file_path: Path = typer.Argument(...),
-        mode: str = typer.Option("notes", "--mode", "-m"),
+        file_path: Path = typer.Argument(..., help="Path to raw audio file"),
+        mode: str = typer.Option("notes", "--mode", "-m", help="Processing mode: 'notes' or 'content'"),
         profile: Optional[str] = typer.Option(None, "--profile", "-p", help="Model profile ('fast', 'accurate', 'parakeet'). Defaults to config.yaml"),
-        project: Optional[str] = typer.Option(None, "--project"),
+        project: Optional[str] = typer.Option(None, "--project", help="Project tag for content mode"),
         speakers: Optional[str] = typer.Option(None, "--speakers", help="Comma-separated speaker names (e.g. 'Host,Guest')"),
-        no_move: bool = typer.Option(False, "--no-move"),
+        no_move: bool = typer.Option(False, "--no-move", help="Do not move source file to processed/"),
+        no_diarize: bool = typer.Option(False, "--no-diarize", "--skip-diarization", help="Skip neural speaker diarization pass"),
+        working_title: Optional[str] = typer.Option(None, "--working-title", help="Optional working title for context"),
+        format: Optional[str] = typer.Option(None, "--format", help="Episode format (discussion, draft/ranking, narrative audio essay, solo)"),
+        big_question: Optional[str] = typer.Option(None, "--big-question", help="The central driving question of the episode"),
+        core_takeaway: Optional[str] = typer.Option(None, "--core-takeaway", help="The primary audience insight"),
+        audience: Optional[str] = typer.Option(None, "--audience", help="Target audience description"),
+        anonymity_notes: Optional[str] = typer.Option(None, "--anonymity-notes", help="Anonymity constraints or editorial notes"),
     ):
         run_process(
             file_path=file_path,
@@ -357,6 +485,31 @@ try:
             profile=profile,
             project=project,
             speakers=speakers,
+            no_move=no_move,
+            skip_diarization=no_diarize,
+            working_title=working_title,
+            format=format,
+            big_question=big_question,
+            core_takeaway=core_takeaway,
+            audience=audience,
+            anonymity_notes=anonymity_notes,
+        )
+
+    @app.command(name="batch")
+    def typer_batch(
+        dir_path: Path = typer.Argument(..., help="Directory containing audio files to process"),
+        mode: str = typer.Option("content", "--mode", "-m", help="Processing mode: 'notes' or 'content'"),
+        profile: Optional[str] = typer.Option(None, "--profile", "-p", help="Model profile ('fast', 'accurate', 'parakeet'). Defaults to config.yaml"),
+        project: Optional[str] = typer.Option(None, "--project", help="Project tag for content mode"),
+        no_diarize: bool = typer.Option(False, "--no-diarize", "--skip-diarization", help="Skip neural speaker diarization pass"),
+        no_move: bool = typer.Option(False, "--no-move", help="Do not move source files to processed/"),
+    ):
+        run_batch(
+            dir_path=dir_path,
+            mode=mode,
+            profile=profile,
+            project=project,
+            no_diarize=no_diarize,
             no_move=no_move,
         )
 
@@ -414,6 +567,22 @@ except ImportError:
         run_p.add_argument("--project", default=None, help="Project name")
         run_p.add_argument("--speakers", default=None, help="Comma-separated speaker names")
         run_p.add_argument("--no-move", action="store_true", help="Do not move source file to processed/")
+        run_p.add_argument("--no-diarize", "--skip-diarization", dest="no_diarize", action="store_true", help="Skip neural speaker diarization")
+        run_p.add_argument("--working-title", default=None, help="Optional working title for context")
+        run_p.add_argument("--format", default=None, help="Episode format (discussion, draft/ranking, narrative audio essay, solo)")
+        run_p.add_argument("--big-question", default=None, help="The central driving question")
+        run_p.add_argument("--core-takeaway", default=None, help="The primary audience insight")
+        run_p.add_argument("--audience", default=None, help="Target audience description")
+        run_p.add_argument("--anonymity-notes", default=None, help="Anonymity constraints or editorial notes")
+
+        # batch
+        batch_p = subparsers.add_parser("batch", help="Batch process an entire directory of audio files")
+        batch_p.add_argument("dir_path", type=Path, help="Directory containing audio files")
+        batch_p.add_argument("-m", "--mode", default="content", help="Mode: notes or content (default: content)")
+        batch_p.add_argument("-p", "--profile", default=None, help="Profile ('fast', 'accurate', 'parakeet'). Defaults to config.yaml")
+        batch_p.add_argument("--project", default=None, help="Project name")
+        batch_p.add_argument("--no-diarize", "--skip-diarization", dest="no_diarize", action="store_true", help="Skip neural speaker diarization")
+        batch_p.add_argument("--no-move", action="store_true", help="Do not move source files to processed/")
 
         # watch
         subparsers.add_parser("watch", help="Start foreground folder watcher")

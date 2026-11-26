@@ -7,7 +7,11 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from mindnotes.config import load_config
 from mindnotes.notion.blocks import (
+    make_bullet_block,
+    make_callout_block,
+    make_divider_block,
     make_heading_block,
+    make_paragraph_block,
     make_quote_block,
     make_rich_text,
     make_toggle_block,
@@ -237,9 +241,10 @@ class NotionSyncClient:
         if not title_prop_name:
             title_prop_name = "Name" if "Name" in existing_props else "Title"
 
+        entry_title = content.top_pick_title or content.title or "Untitled Content"
         properties: Dict[str, Any] = {
             title_prop_name: {
-                "title": [{"type": "text", "text": {"content": content.title or "Untitled Content"}}]
+                "title": [{"type": "text", "text": {"content": entry_title}}]
             }
         }
 
@@ -280,29 +285,13 @@ class NotionSyncClient:
                 properties["Status"] = {"select": {"name": "Draft"}}
 
         # Build blocks
-        blocks: List[Dict[str, Any]] = []
-
-        # 1. Show Notes
-        blocks.append(make_heading_block("Show Notes", level=2))
-        blocks.extend(markdown_to_notion_blocks(content.show_notes))
-
-        # 2. Pull Quotes
-        if content.pull_quotes:
-            blocks.append(make_heading_block("Memorable Quotes", level=2))
-            for q in content.pull_quotes:
-                blocks.append(make_quote_block(f'"{q.quote}"\n— {q.speaker} {q.timestamp}'))
-
-        # 3. Social Media Content
-        if content.social_posts:
-            blocks.append(make_heading_block("Social Media Content", level=2))
-            for i, post in enumerate(content.social_posts, 1):
-                blocks.append(make_heading_block(f"Post {i}", level=3))
-                blocks.extend(markdown_to_notion_blocks(post))
-
-        # 4. Toggle Block: Full Diarized Transcript
-        blocks.append(make_toggle_block("Full Diarized Transcript", content.diarized_transcript))
-
+        blocks = self._build_content_blocks(content)
         initial_children = blocks[:100]
+
+        def _append_subsequent_chunks(pid: str):
+            for i in range(100, len(blocks), 100):
+                chunk = blocks[i : i + 100]
+                self.client.blocks.children.append(block_id=pid, children=chunk)
 
         try:
             page = self.client.pages.create(
@@ -311,6 +300,7 @@ class NotionSyncClient:
                 children=initial_children,
             )
             page_id = page["id"]
+            _append_subsequent_chunks(page_id)
             url = page.get("url", f"https://notion.so/{page_id.replace('-', '')}")
             return {"page_id": page_id, "url": url}
         except Exception as e:
@@ -323,8 +313,292 @@ class NotionSyncClient:
                         children=initial_children,
                     )
                     page_id = page["id"]
+                    _append_subsequent_chunks(page_id)
                     url = page.get("url", f"https://notion.so/{page_id.replace('-', '')}")
                     return {"page_id": page_id, "url": url}
                 except Exception as inner_e:
                     raise NotionIntegrationError(f"Failed to create Notion content page: {inner_e}")
             raise NotionIntegrationError(f"Failed to create Notion content page: {e}")
+
+    def resync_content_entry(
+        self,
+        page_id: str,
+        content: StructuredContent,
+        title: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Resync an existing Notion Content page with updated StructuredContent.
+        Updates page title properties, removes old blocks, and appends fresh LIAS blocks.
+        """
+        # 1. Update page properties (title)
+        target_title = title or content.top_pick_title or content.title or "Untitled Content"
+        title_prop_name = None
+        try:
+            page_meta = self.client.pages.retrieve(page_id=page_id)
+            for prop_name, prop_data in page_meta.get("properties", {}).items():
+                if prop_data.get("type") == "title":
+                    title_prop_name = prop_name
+                    break
+        except Exception:
+            pass
+
+        if not title_prop_name:
+            title_prop_name = "Name"
+
+        update_props = {
+            title_prop_name: {
+                "title": [{"type": "text", "text": {"content": target_title}}]
+            }
+        }
+        try:
+            self.client.pages.update(page_id=page_id, properties=update_props)
+        except Exception as e:
+            if title_prop_name == "Name" and ("property" in str(e).lower() or "validation" in str(e).lower()):
+                update_props = {
+                    "Title": {
+                        "title": [{"type": "text", "text": {"content": target_title}}]
+                    }
+                }
+                try:
+                    self.client.pages.update(page_id=page_id, properties=update_props)
+                except Exception as inner_e:
+                    raise NotionIntegrationError(f"Failed to update page properties ({page_id}): {inner_e}")
+            else:
+                raise NotionIntegrationError(f"Failed to update page properties ({page_id}): {e}")
+
+        # 2. Retrieve existing child blocks and delete them
+        try:
+            cursor = None
+            while True:
+                list_kwargs: Dict[str, Any] = {"block_id": page_id}
+                if cursor:
+                    list_kwargs["start_cursor"] = cursor
+                children_resp = self.client.blocks.children.list(**list_kwargs)
+                for child in children_resp.get("results", []):
+                    child_id = child.get("id")
+                    if child_id:
+                        try:
+                            self.client.blocks.delete(block_id=child_id)
+                        except Exception:
+                            pass
+                if not children_resp.get("has_more"):
+                    break
+                cursor = children_resp.get("next_cursor")
+        except Exception as e:
+            raise NotionIntegrationError(f"Failed to clear existing blocks ({page_id}): {e}")
+
+        # 3. Append freshly updated LIAS packaging blocks in batches of 100
+        blocks = self._build_content_blocks(content)
+        try:
+            for i in range(0, len(blocks), 100):
+                chunk = blocks[i : i + 100]
+                self.client.blocks.children.append(block_id=page_id, children=chunk)
+        except Exception as e:
+            raise NotionIntegrationError(f"Failed to append updated blocks ({page_id}): {e}")
+
+        url = f"https://notion.so/{page_id.replace('-', '')}"
+        return {"page_id": page_id, "url": url}
+
+    def _build_content_blocks(self, content: StructuredContent) -> List[Dict[str, Any]]:
+        """Format all 12 LIAS packaging sections as rich Notion blocks."""
+        blocks: List[Dict[str, Any]] = []
+
+        # 1. Callout with Logline if present (emoji "💡")
+        if content.one_liner:
+            blocks.append(make_callout_block(f"Logline: {content.one_liner}", emoji="💡"))
+
+        # 2. Heading 2 "Episode Overview & Logline"
+        overview_blocks: List[Dict[str, Any]] = []
+        if content.description:
+            overview_blocks.extend(markdown_to_notion_blocks(content.description))
+        if content.actual_big_question:
+            overview_blocks.append(make_bullet_block(f"The Big Question: {content.actual_big_question}"))
+        if content.actual_core_takeaway:
+            overview_blocks.append(make_bullet_block(f"Core Takeaway: {content.actual_core_takeaway}"))
+        if content.plan_vs_actual:
+            overview_blocks.append(make_bullet_block(f"Plan vs. Actual: {content.plan_vs_actual}"))
+
+        if overview_blocks or not content.one_liner:
+            blocks.append(make_heading_block("Episode Overview & Logline", level=2))
+            blocks.extend(overview_blocks)
+
+        # 3. Heading 2 "Title Options & Packaging"
+        if content.top_pick_title or content.youtube_pick or content.podcast_pick or content.titles:
+            blocks.append(make_heading_block("Title Options & Packaging", level=2))
+            if content.top_pick_title:
+                blocks.append(make_callout_block(f"Top Pick: {content.top_pick_title}", emoji="⭐"))
+            if content.youtube_pick:
+                blocks.append(make_bullet_block(f"Best for YouTube: {content.youtube_pick}"))
+            if content.podcast_pick:
+                blocks.append(make_bullet_block(f"Best for Podcasts: {content.podcast_pick}"))
+            for t in content.titles:
+                t_title = getattr(t, "title", None) or (t.get("title") if isinstance(t, dict) else str(t))
+                t_style = getattr(t, "style", None) or (t.get("style") if isinstance(t, dict) else "")
+                t_reason = getattr(t, "reason", None) or (t.get("reason") if isinstance(t, dict) else "")
+                item = f"{t_title}"
+                if t_style:
+                    item += f" [{t_style}]"
+                if t_reason:
+                    item += f" — {t_reason}"
+                blocks.append(make_bullet_block(item))
+
+        # 4. Heading 2 "Cold Opens & Hooks"
+        if content.cold_opens or content.intro_hooks or content.show_open_lines:
+            blocks.append(make_heading_block("Cold Opens & Hooks", level=2))
+            if content.cold_opens:
+                blocks.append(make_heading_block("Cold Open Candidates", level=3))
+                for co in content.cold_opens:
+                    co_text = getattr(co, "text", None) or (co.get("text") if isinstance(co, dict) else "")
+                    co_ts = getattr(co, "timestamp_range", None) or (co.get("timestamp_range") if isinstance(co, dict) else "")
+                    co_why = getattr(co, "why_it_hooks", None) or (co.get("why_it_hooks") if isinstance(co, dict) else "")
+                    co_rec = getattr(co, "is_recommended", False) or (co.get("is_recommended", False) if isinstance(co, dict) else False)
+                    badge = " ⭐ (Recommended)" if co_rec else ""
+                    prefix = f"{co_ts}{badge}: " if (co_ts or badge) else ""
+                    line = f"{prefix}\"{co_text}\""
+                    if co_why:
+                        line += f" (Why it hooks: {co_why})"
+                    blocks.append(make_bullet_block(line))
+
+            if content.intro_hooks:
+                blocks.append(make_heading_block("Pre-Recording Intro Hooks", level=3))
+                for ih in content.intro_hooks:
+                    hook_text = getattr(ih, "hook_text", None) or (ih.get("hook_text") if isinstance(ih, dict) else str(ih))
+                    blocks.append(make_bullet_block(hook_text))
+
+            if content.show_open_lines:
+                blocks.append(make_heading_block("Show Open Lines", level=3))
+                for sol in content.show_open_lines:
+                    blocks.append(make_bullet_block(f"\"{sol}\""))
+
+        # 5. Heading 2 "Outro Call-To-Actions (CTAs)"
+        if content.outros:
+            blocks.append(make_heading_block("Outro Call-To-Actions (CTAs)", level=2))
+            for out in content.outros:
+                cta_text = getattr(out, "cta_text", None) or (out.get("cta_text") if isinstance(out, dict) else str(out))
+                mechanic = getattr(out, "mechanic", None) or (out.get("mechanic") if isinstance(out, dict) else "")
+                prefix = f"[{mechanic.upper()}] " if mechanic else ""
+                blocks.append(make_bullet_block(f"{prefix}\"{cta_text}\""))
+
+        # 6. Heading 2 "Story & Conversation Map"
+        if content.conversation_map:
+            blocks.append(make_heading_block("Story & Conversation Map", level=2))
+            for stage in content.conversation_map:
+                s_name = getattr(stage, "stage", None) or (stage.get("stage") if isinstance(stage, dict) else "")
+                s_ts = getattr(stage, "timestamp_range", None) or (stage.get("timestamp_range") if isinstance(stage, dict) else "")
+                s_desc = getattr(stage, "description", None) or (stage.get("description") if isinstance(stage, dict) else "")
+                ts_part = f" ({s_ts})" if s_ts else ""
+                blocks.append(make_bullet_block(f"{s_name}{ts_part}: {s_desc}"))
+
+        # 7. Heading 2 "Memorable Quotes"
+        quotes = content.memorable_lines or getattr(content, "pull_quotes", [])
+        if quotes:
+            blocks.append(make_heading_block("Memorable Quotes", level=2))
+            for q in quotes:
+                text_val = (
+                    getattr(q, "text", None)
+                    or getattr(q, "quote", None)
+                    or (q.get("text") if isinstance(q, dict) else None)
+                    or (q.get("quote") if isinstance(q, dict) else str(q))
+                )
+                speaker_val = getattr(q, "speaker", None) or (q.get("speaker") if isinstance(q, dict) else "")
+                ts_val = getattr(q, "timestamp", None) or (q.get("timestamp") if isinstance(q, dict) else "")
+                tag_val = getattr(q, "tag", None) or (q.get("tag") if isinstance(q, dict) else "")
+                needs_consent = getattr(q, "needs_consent", False) or (q.get("needs_consent", False) if isinstance(q, dict) else False)
+
+                quote_text = f'"{text_val}"'
+                attribution = f"— {speaker_val}" if speaker_val else ""
+                if ts_val:
+                    attribution += f" {ts_val}"
+                if tag_val:
+                    attribution += f" #{tag_val}"
+                if needs_consent:
+                    attribution += " (Requires Consent)"
+                if attribution:
+                    quote_text += f"\n{attribution}"
+                blocks.append(make_quote_block(quote_text.strip()))
+
+        # 8. Heading 2 "Short-Form Clip Candidates"
+        if content.clip_candidates:
+            blocks.append(make_heading_block("Short-Form Clip Candidates", level=2))
+            for c in content.clip_candidates:
+                st = getattr(c, "start_time", None) or (c.get("start_time") if isinstance(c, dict) else "")
+                et = getattr(c, "end_time", None) or (c.get("end_time") if isinstance(c, dict) else "")
+                cap = getattr(c, "working_caption", None) or (c.get("working_caption") if isinstance(c, dict) else "")
+                why = getattr(c, "why_it_works", None) or (c.get("why_it_works") if isinstance(c, dict) else "")
+                rec_len = getattr(c, "recommended_length", "") or (c.get("recommended_length", "") if isinstance(c, dict) else "")
+                ctx = getattr(c, "needs_context", False) or (c.get("needs_context", False) if isinstance(c, dict) else False)
+
+                time_part = f"[{st} - {et}]" if (st or et) else ""
+                len_part = f" ({rec_len})" if rec_len else ""
+                ctx_part = " [Needs Context]" if ctx else ""
+                header = f"{time_part}{len_part}{ctx_part}".strip()
+                line = f"{header}: {cap}" if header else cap
+                if why:
+                    line += f" (Why: {why})"
+                blocks.append(make_bullet_block(line))
+
+        # 9. Heading 2 "Social Media & Community Lab"
+        if content.engagement:
+            eng = content.engagement
+            comm_post = getattr(eng, "community_post", None) or (eng.get("community_post") if isinstance(eng, dict) else "")
+            news_angle = getattr(eng, "newsletter_angle", None) or (eng.get("newsletter_angle") if isinstance(eng, dict) else "")
+            news_first = getattr(eng, "newsletter_first_line", None) or (eng.get("newsletter_first_line") if isinstance(eng, dict) else "")
+            carousel = getattr(eng, "carousel", None) or (eng.get("carousel") if isinstance(eng, dict) else [])
+
+            if comm_post or news_angle or news_first or carousel:
+                blocks.append(make_heading_block("Social Media & Community Lab", level=2))
+                if comm_post:
+                    blocks.append(make_heading_block("YouTube & Instagram Community Post", level=3))
+                    blocks.extend(markdown_to_notion_blocks(comm_post))
+                if news_angle or news_first:
+                    blocks.append(make_heading_block("Newsletter Angle", level=3))
+                    if news_first:
+                        blocks.append(make_quote_block(f"\"{news_first}\""))
+                    if news_angle:
+                        blocks.extend(markdown_to_notion_blocks(news_angle))
+                if carousel:
+                    blocks.append(make_heading_block("Instagram Carousel Outline", level=3))
+                    for s in carousel:
+                        s_num = getattr(s, "slide_number", None) or (s.get("slide_number") if isinstance(s, dict) else "")
+                        s_title = getattr(s, "title", None) or (s.get("title") if isinstance(s, dict) else "")
+                        s_content = getattr(s, "content", None) or (s.get("content") if isinstance(s, dict) else "")
+                        num_part = f"Slide {s_num}" if s_num else "Slide"
+                        title_part = f" ({s_title})" if s_title else ""
+                        blocks.append(make_bullet_block(f"{num_part}{title_part}: {s_content}"))
+
+        # 10. Heading 2 "Future Episode Seeds"
+        if content.future_seeds:
+            blocks.append(make_heading_block("Future Episode Seeds", level=2))
+            for fs in content.future_seeds:
+                fs_title = getattr(fs, "title", None) or (fs.get("title", "Idea") if isinstance(fs, dict) else str(fs))
+                fs_ts = getattr(fs, "timestamp", None) or (fs.get("timestamp", "") if isinstance(fs, dict) else "")
+                fs_note = getattr(fs, "note", None) or (fs.get("note", "") if isinstance(fs, dict) else "")
+                ts_part = f" ({fs_ts})" if fs_ts else ""
+                note_part = f": {fs_note}" if fs_note else ""
+                blocks.append(make_bullet_block(f"{fs_title}{ts_part}{note_part}"))
+
+        # 11. Heading 2 "Production Flags & Editorial Notes"
+        if content.flags:
+            flg = content.flags
+            sensitive = getattr(flg, "sensitive_moments", None) or (flg.get("sensitive_moments") if isinstance(flg, dict) else [])
+            facts = getattr(flg, "factual_claims_to_verify", None) or (flg.get("factual_claims_to_verify") if isinstance(flg, dict) else [])
+            audio_notes = getattr(flg, "audio_edit_notes", None) or (flg.get("audio_edit_notes") if isinstance(flg, dict) else [])
+            guest_notes = getattr(flg, "guest_review_items", None) or (flg.get("guest_review_items") if isinstance(flg, dict) else [])
+
+            if any([sensitive, facts, audio_notes, guest_notes]):
+                blocks.append(make_heading_block("Production Flags & Editorial Notes", level=2))
+                if sensitive:
+                    blocks.append(make_bullet_block(f"Sensitive Moments: {', '.join(sensitive)}"))
+                if facts:
+                    blocks.append(make_bullet_block(f"Fact Check / Verify: {', '.join(facts)}"))
+                if audio_notes:
+                    blocks.append(make_bullet_block(f"Audio Edit Cues: {', '.join(audio_notes)}"))
+                if guest_notes:
+                    blocks.append(make_bullet_block(f"Guest Review: {', '.join(guest_notes)}"))
+
+        # 12. Full Transcript Toggle
+        blocks.append(make_divider_block())
+        transcript = content.diarized_transcript or "No transcript available."
+        blocks.append(make_toggle_block("Full Transcript", transcript))
+
+        return blocks

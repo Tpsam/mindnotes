@@ -18,8 +18,10 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from mindnotes.config import OUTPUT_DIR, load_config
+from mindnotes.notion.client import NotionSyncClient
 from mindnotes.pipeline import process_audio
 from mindnotes.storage.cache import load_run_cache
+from mindnotes.structuring.content import EpisodeContext, StructuredContent
 
 app = FastAPI(title="Mindnotes by OSE Studios")
 
@@ -30,6 +32,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Mount static assets for OSE Studios branding
+static_dir = Path(__file__).parent / "static"
+if static_dir.exists():
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 # In-memory job state store
 JOBS: Dict[str, Dict[str, Any]] = {}
@@ -43,6 +50,8 @@ def run_pipeline_task(
     profile: str,
     project: Optional[str],
     speaker_names: Optional[List[str]],
+    skip_diarization: bool = False,
+    context: Optional[EpisodeContext] = None,
 ):
     """Background worker running the pipeline and dispatching SSE events."""
     q = JOB_QUEUES[job_id]
@@ -60,6 +69,8 @@ def run_pipeline_task(
             speaker_names=speaker_names,
             move_file=False,
             progress_callback=progress_callback,
+            skip_diarization=skip_diarization,
+            context=context,
         )
         JOBS[job_id]["status"] = "completed"
         JOBS[job_id]["result"] = result
@@ -92,6 +103,13 @@ async def upload_audio(
     profile: str = Form("fast"),
     project: str = Form("Other"),
     speakers: str = Form(""),
+    skip_diarization: bool = Form(False),
+    working_title: str = Form(""),
+    format: str = Form("discussion"),
+    big_question: str = Form(""),
+    core_takeaway: str = Form(""),
+    audience: str = Form(""),
+    anonymity_notes: str = Form(""),
 ):
     """Upload an audio file and initiate transcription in background."""
     job_id = str(uuid.uuid4())[:8]
@@ -106,12 +124,25 @@ async def upload_audio(
 
     speaker_list = [s.strip() for s in speakers.split(",") if s.strip()] if speakers else None
 
+    context = None
+    if mode == "content":
+        context = EpisodeContext(
+            working_title=working_title,
+            format=format,
+            big_question=big_question,
+            core_takeaway=core_takeaway,
+            audience=audience,
+            anonymity_notes=anonymity_notes,
+        )
+
     JOBS[job_id] = {
         "status": "processing",
         "filename": file.filename,
         "mode": mode,
         "profile": profile,
         "project": project,
+        "skip_diarization": skip_diarization,
+        "context": context,
         "result": None,
         "error": None,
     }
@@ -120,12 +151,66 @@ async def upload_audio(
     # Launch background thread
     t = threading.Thread(
         target=run_pipeline_task,
-        args=(job_id, temp_path, mode, profile, project, speaker_list),
+        args=(job_id, temp_path, mode, profile, project, speaker_list, skip_diarization, context),
         daemon=True,
     )
     t.start()
 
     return {"job_id": job_id, "status": "processing"}
+
+
+@app.post("/api/resync")
+async def resync_notion(payload: Dict[str, Any]):
+    """
+    Re-sync edited packaging back to Notion and update local cache.
+    """
+    job_id = payload.get("job_id")
+    page_id = payload.get("page_id")
+    edited_data = payload.get("data", {})
+    edited_title = payload.get("title")
+
+    if not page_id:
+        if job_id and job_id in JOBS and JOBS[job_id].get("result"):
+            page_id = JOBS[job_id]["result"].get("notion_page_id")
+        if not page_id and job_id:
+            for p in OUTPUT_DIR.glob(f"*{job_id}*.json"):
+                try:
+                    cdata = json.loads(p.read_text(encoding="utf-8"))
+                    page_id = cdata.get("notion_page_id")
+                    if page_id:
+                        break
+                except Exception:
+                    pass
+
+    if not page_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Notion Page ID not found. Ensure the page was synced to Notion first, or configure NOTION_CONTENT_DB_ID.",
+        )
+
+    try:
+        content_obj = StructuredContent.from_dict(edited_data)
+        if edited_title:
+            content_obj.title = edited_title
+            content_obj.top_pick_title = edited_title
+
+        client = NotionSyncClient()
+        res = client.resync_content_entry(page_id=page_id, content=content_obj, title=edited_title)
+
+        # Update local cache JSON record if present
+        if job_id:
+            for p in OUTPUT_DIR.glob(f"*{job_id}*.json"):
+                try:
+                    cdata = json.loads(p.read_text(encoding="utf-8"))
+                    cdata["title"] = content_obj.title
+                    cdata["structured_data"] = content_obj.to_dict()
+                    p.write_text(json.dumps(cdata, indent=2, ensure_ascii=False), encoding="utf-8")
+                except Exception:
+                    pass
+
+        return {"success": True, "page_id": page_id, "url": res.get("url")}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/api/progress/{job_id}")
