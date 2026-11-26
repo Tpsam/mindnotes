@@ -142,9 +142,10 @@ class TranscriptionEngine:
         profile_data = self.config.get("stt", {}).get("profiles", {}).get(self.profile, {})
         model_type = profile_data.get("type", "whisper")
 
-        # Whisper models only support waves < 30 seconds.
         # When duration > 28.0s, split into silence-aware chunks.
-        if model_type == "whisper" and duration > 28.0:
+        # This is strictly required for Whisper (fixed 30s window), and prevents
+        # self-attention memory explosion (O(T^2) MatMul buffer allocations) on long audio in Parakeet/Conformer.
+        if duration > 28.0:
             from mindnotes.audio.chunker import chunk_audio
 
             chunks = chunk_audio(
