@@ -49,7 +49,20 @@ python -m venv .venv
 pip install -e .
 ```
 
-### 2. Download Local AI Models & FFmpeg
+### 2. (Recommended) Add `mindnotes` to your Windows PATH
+To call `mindnotes` from **any directory** without having to `cd c:\dev\mindnotes` or manually activate `.venv`:
+
+Run this one-time command in PowerShell:
+```powershell
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";c:\dev\mindnotes", "User")
+```
+
+> **Note:** Restart PowerShell (or open a new terminal tab) for the PATH update to take effect. In an existing window, you can refresh your PATH immediately with:
+> ```powershell
+> $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+> ```
+
+### 3. Download Local AI Models & FFmpeg
 Run the automated setup to bootstrap operational folders in `~/Mindnotes/`, auto-provision FFmpeg, and fetch the quantized local STT models:
 
 ```powershell
@@ -58,7 +71,7 @@ mindnotes setup
 
 *(Optional: Run `mindnotes setup --profile parakeet` if you want the ultra-fast NVIDIA Parakeet model as well).*
 
-### 3. Configure Notion & LLM Keys
+### 4. Configure Notion & LLM Keys
 Copy `.env.example` to `~/Mindnotes/.env` and add your tokens:
 
 ```env
@@ -78,17 +91,35 @@ Verify your connection and database columns:
 mindnotes notion test
 ```
 
-### 4. Daily Usage
+### 5. Daily Usage
+
+#### Launch the Local Web UI:
+Launch the OSE Studios-styled dashboard on `http://localhost:8000`:
+```powershell
+mindnotes ui
+```
 
 #### Start the watched folder monitor:
 ```powershell
 mindnotes watch
 ```
+* Drop voice memos into `~/Mindnotes/inbox/notes/`.
+* Drop podcasts/interviews into `~/Mindnotes/inbox/content/` (supports project subfolders like `inbox/content/LIAS S2/`).
 
-#### Process an audio file directly via CLI:
+#### Process files directly via CLI:
 ```powershell
+# Quick Notes mode
 mindnotes run "C:\path\to\memo.m4a" --mode notes
+
+# Content Mode (Multi-speaker with diarization and 3-pass LLM structuring)
+mindnotes run "C:\path\to\interview.mp4" --mode content --project "LIAS S2" --speakers "Host,Guest"
 ```
+
+#### Enable Windows Right-Click "Send To" Menu:
+```powershell
+mindnotes sendto enable
+```
+* Right-click any audio file in Windows File Explorer $\rightarrow$ **Send to** $\rightarrow$ **Mindnotes - Quick Notes** or **Mindnotes - Content Mode**.
 
 #### Enable silent background startup on Windows login:
 ```powershell
@@ -98,9 +129,6 @@ mindnotes autostart enable
 #### Retry unsynced/offline entries:
 ```powershell
 mindnotes retry-cached
-```
-```bash
-python -m mindnotes.cli retry-cached
 ```
 
 ---
